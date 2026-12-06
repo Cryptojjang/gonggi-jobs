@@ -1,0 +1,33 @@
+name: 공기업 채용 알리미 매일 발송
+
+on:
+  schedule:
+    - cron: '0 23 * * *'   # 08:00 KST
+  workflow_dispatch:
+    inputs:
+      force:
+        description: '같은 날 중복 발송 방지 무시'
+        required: false
+        default: 'false'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gonggi-send
+  cancel-in-progress: false
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: 맞춤 공고 발송
+        env:
+          ALIMI_ADMIN_KEY: ${{ secrets.ALIMI_ADMIN_KEY }}
+        run: |
+          if [ "${{ github.event.inputs.force }}" = "true" ]; then node scripts/send.mjs data/jobs.json --force; else node scripts/send.mjs data/jobs.json; fi
