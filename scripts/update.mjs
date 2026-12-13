@@ -10,12 +10,21 @@ const dot = d => ymd(d).replace(/-/g, '.');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const clean = s => String(s || '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, ' ').trim();
 
-async function get(url, tries = 3) {
+async function get(url, tries = 4) {
   for (let i = 0; i < tries; i++) {
-    try { const r = await fetch(url, { headers: UA }); if (r.ok) return await r.text(); } catch (e) {}
-    await sleep(1500 * (i + 1));
+    try { const r = await fetch(url, { headers: UA, signal: AbortSignal.timeout(30000) }); if (r.ok) return await r.text(); } catch (e) {}
+    await sleep(5000 * (i + 1));
   }
   throw new Error('fetch failed ' + url);
+}
+
+// 잡알리오가 잠깐 안 열릴 때: 기존 자료가 36시간 안에 갱신됐으면 경고만 남기고 정상 종료한다.
+// 36시간 넘게 갱신되지 못하면 실패로 끝내 알림 메일이 가게 한다. (2026-12-14)
+function recentEnough(hours = 36) {
+  try {
+    const p = JSON.parse(fs.readFileSync('data/jobs.json', 'utf8'));
+    return (Date.now() - Date.parse(p.updatedAt)) / 3600e3 < hours;
+  } catch (e) { return false; }
 }
 
 function parseList(html) {
@@ -84,7 +93,13 @@ function tags(j) {
   const list = [];
   for (let p = 1; p <= 40; p++) {
     const url = `${BASE}/recruit.do?pageNo=${p}&pageSet=50&ing=2&s_date=${dot(from)}&e_date=${dot(today)}&order=REG_DATE&sort=DESC`;
-    const rows = parseList(await get(url));
+    let html;
+    try { html = await get(url); }
+    catch (e) {
+      if (recentEnough()) { console.log(`::warning::잡알리오 접속 실패, 기존 자료 유지 (${e.message})`); return; }
+      throw e;
+    }
+    const rows = parseList(html);
     if (!rows.length) break;
     list.push(...rows);
     if (rows.length < 50) break;
